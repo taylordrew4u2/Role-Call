@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Users, FileText, Clapperboard, CalendarDays, SplitSquareHorizontal, MapPin } from "lucide-react";
+import { Users, FileText, Clapperboard, CalendarDays, SplitSquareHorizontal, MapPin, Shirt } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function ProjectTabs({ projectId }: { projectId: number }) {
@@ -16,6 +16,7 @@ export function ProjectTabs({ projectId }: { projectId: number }) {
     { href: `${base}/breakdown`, label: "Breakdown", longLabel: "Breakdown", icon: SplitSquareHorizontal },
     { href: `${base}/schedule`, label: "Schedule", longLabel: "Schedule", icon: CalendarDays },
     { href: `${base}/locations`, label: "Locations", longLabel: "Locations", icon: MapPin },
+    { href: `${base}/wardrobe-props`, label: "Wardrobe", longLabel: "Wardrobe & Props", icon: Shirt },
   ];
 
   const isActive = (href: string) =>
@@ -54,7 +55,7 @@ export function ProjectTabs({ projectId }: { projectId: number }) {
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         aria-label="Project sections"
       >
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {tabs.map((tab) => {
             const active = isActive(tab.href);
             const Icon = tab.icon;
