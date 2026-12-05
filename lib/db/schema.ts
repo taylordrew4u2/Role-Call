@@ -265,9 +265,14 @@ export const departmentState = pgTable("department_state", {
   checklist: jsonb("checklist").$type<Record<string, boolean>>().notNull().default({}),
   // { wardrobe: "...", props: "..." }
   briefs: jsonb("briefs").$type<Record<string, string>>().notNull().default({}),
+  // { wardrobe: [{ hex: "#264653", name: "Deep teal" }], props: [...] }
+  palettes: jsonb("palettes")
+    .$type<Record<string, { hex: string; name: string }[]>>()
+    .notNull()
+    .default({}),
 });
 
-// Clothing sizes for a cast member, kept by the wardrobe lead.
+// Clothing sizes for a cast member, kept by the wardrobe lead (visible to the whole project).
 export const castSizes = pgTable("cast_sizes", {
   memberId: integer("member_id")
     .primaryKey()

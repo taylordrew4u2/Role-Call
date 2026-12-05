@@ -29,7 +29,9 @@ import {
   type ItemSource,
   type ItemStatus,
 } from "@/lib/department";
+import type { PaletteColor } from "@/lib/palette";
 import type { ItemDraft } from "./ItemDialog";
+import { PaletteEditor } from "./Palette";
 import {
   STATUS_STYLES,
   daysBetween,
@@ -391,7 +393,7 @@ export function CharactersView({
   onAdd,
   onStatus,
   sizes,
-}: ViewProps & { sizes: SizesByMember | null }) {
+}: ViewProps & { sizes: SizesByMember }) {
   // Cast characters first (even with nothing logged, so gaps are obvious),
   // then any other character named on an item.
   const groups: { name: string; actor: string | null; memberId: number | null }[] = [];
@@ -425,7 +427,7 @@ export function CharactersView({
         const mine = items
           .filter((i) => sameName(i.character, g.name))
           .sort((a, b) => firstScene(a) - firstScene(b));
-        const memberSizes = g.memberId !== null ? sizes?.[g.memberId] : undefined;
+        const memberSizes = g.memberId !== null ? sizes[g.memberId] : undefined;
         const sizeLine = memberSizes
           ? SIZE_FIELDS.filter((f) => memberSizes[f.key])
               .map((f) => `${f.label} ${memberSizes[f.key]}`)
@@ -451,7 +453,7 @@ export function CharactersView({
                 {` · ${mine.length} ${noun(dept, mine.length)}`}
               </span>
             </SectionHeading>
-            {dept === "wardrobe" && sizes && g.memberId !== null && (
+            {dept === "wardrobe" && g.memberId !== null && (
               <p className="text-xs text-slate-500 mb-2">
                 {sizeLine || "No sizes recorded — add them on the Sizes tab."}
                 {memberSizes?.notes && <span className="text-slate-600"> · {memberSizes.notes}</span>}
@@ -704,10 +706,12 @@ export function ChecklistView({
 function SizeCard({
   member,
   initial,
+  canEdit,
   onSave,
 }: {
   member: BoardData["cast"][number];
   initial: CastSizes;
+  canEdit: boolean;
   onSave: (memberId: number, sizes: CastSizes) => Promise<boolean>;
 }) {
   const [values, setValues] = useState<CastSizes>(initial);
@@ -757,6 +761,8 @@ function SizeCard({
               onChange={(e) => set(f.key, e.target.value)}
               onBlur={save}
               maxLength={40}
+              readOnly={!canEdit}
+              placeholder={canEdit ? undefined : "—"}
             />
           </label>
         ))}
@@ -769,6 +775,8 @@ function SizeCard({
           onChange={(e) => set("notes", e.target.value)}
           onBlur={save}
           maxLength={500}
+          readOnly={!canEdit}
+          placeholder={canEdit ? undefined : "—"}
         />
       </label>
     </div>
@@ -778,31 +786,32 @@ function SizeCard({
 export function SizesView({
   data,
   sizes,
+  canEdit,
   onSave,
 }: {
   data: BoardData;
-  sizes: SizesByMember | null;
+  sizes: SizesByMember;
+  canEdit: boolean;
   onSave: (memberId: number, sizes: CastSizes) => Promise<boolean>;
 }) {
-  if (!sizes) {
-    return (
-      <Empty>
-        Cast sizes are private — only whoever is in charge of wardrobe and the project&apos;s
-        director, writer, and owner can see them.
-      </Empty>
-    );
-  }
   if (data.cast.length === 0) {
     return <Empty>No cast yet. Add actors on the Team tab, then record their sizes here.</Empty>;
   }
   return (
     <div className="space-y-3">
       <p className="text-xs text-slate-500">
-        Saves as you leave each field. Only you and the project&apos;s director, writer, and owner
-        can see these.
+        {canEdit
+          ? "Saves as you leave each field. Everyone on the project can see these."
+          : "View only — the wardrobe lead, their backup, and the project's director, writer, and owner keep these up to date."}
       </p>
       {data.cast.map((m) => (
-        <SizeCard key={m.memberId} member={m} initial={sizes[m.memberId] ?? {}} onSave={onSave} />
+        <SizeCard
+          key={m.memberId}
+          member={m}
+          initial={sizes[m.memberId] ?? {}}
+          canEdit={canEdit}
+          onSave={onSave}
+        />
       ))}
     </div>
   );
@@ -816,14 +825,18 @@ export function BriefView({
   dept,
   canEdit,
   brief,
+  palette,
   roles,
   onSave,
+  onSavePalette,
 }: {
   dept: Department;
   canEdit: boolean;
   brief: string;
+  palette: PaletteColor[];
   roles: LeadRole[];
   onSave: (brief: string) => Promise<boolean>;
+  onSavePalette: (palette: PaletteColor[]) => Promise<boolean>;
 }) {
   const [text, setText] = useState(brief);
   const [saved, setSaved] = useState(brief);
@@ -838,6 +851,8 @@ export function BriefView({
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
+      <div className="space-y-5 min-w-0">
+      <PaletteEditor dept={dept} canEdit={canEdit} palette={palette} onSave={onSavePalette} />
       <section className="rounded-lg border border-slate-200 bg-white p-4">
         <h3 className="text-sm font-semibold text-slate-900">
           {DEPARTMENT_LABELS[dept]} brief
@@ -872,8 +887,9 @@ export function BriefView({
           </p>
         )}
       </section>
+      </div>
 
-      <div className="space-y-5">
+      <div className="space-y-5 min-w-0">
         {roles.map((role) => (
           <section key={role.roleId} className="rounded-lg border border-slate-200 bg-white p-4">
             <h3 className="text-sm font-semibold text-slate-900">{role.roleName} — the job</h3>

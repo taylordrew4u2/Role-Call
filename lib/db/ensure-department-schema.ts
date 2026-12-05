@@ -51,6 +51,10 @@ export function ensureDepartmentSchema(): Promise<void> {
         )
       `);
       await db.execute(sql`
+        ALTER TABLE department_state
+          ADD COLUMN IF NOT EXISTS palettes jsonb NOT NULL DEFAULT '{}'::jsonb
+      `);
+      await db.execute(sql`
         CREATE TABLE IF NOT EXISTS cast_sizes (
           member_id integer PRIMARY KEY REFERENCES project_members(id) ON DELETE CASCADE,
           project_id integer NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

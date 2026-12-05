@@ -26,7 +26,9 @@ import {
   type Department,
   type ItemStatus,
 } from "@/lib/department";
+import type { PaletteColor } from "@/lib/palette";
 import { ItemDialog, type ItemDraft } from "./ItemDialog";
+import { PaletteStrip } from "./Palette";
 import { ScanDialog } from "./ScanDialog";
 import {
   BriefView,
@@ -44,8 +46,8 @@ interface Props {
   initialItems: Item[];
   initialChecklist: Record<string, boolean>;
   initialBriefs: Record<string, string>;
-  /** null when the viewer isn't allowed to see cast sizes. */
-  initialSizes: SizesByMember | null;
+  initialPalettes: Record<string, PaletteColor[]>;
+  initialSizes: SizesByMember;
 }
 
 type ViewId = "items" | "scenes" | "characters" | "days" | "checklist" | "sizes" | "brief";
@@ -72,6 +74,7 @@ export function DepartmentBoard({
   initialItems,
   initialChecklist,
   initialBriefs,
+  initialPalettes,
   initialSizes,
 }: Props) {
   const { projectId } = data;
@@ -85,6 +88,7 @@ export function DepartmentBoard({
   const [items, setItems] = useState(initialItems);
   const [checked, setChecked] = useState(initialChecklist);
   const [briefs, setBriefs] = useState(initialBriefs);
+  const [palettes, setPalettes] = useState(initialPalettes);
   const [sizes, setSizes] = useState(initialSizes);
   const [editing, setEditing] = useState<ItemDraft | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -170,10 +174,19 @@ export function DepartmentBoard({
     return true;
   }
 
+  async function savePalette(palette: PaletteColor[]): Promise<boolean> {
+    const department = dept;
+    const saved = await call("/state", "PATCH", { department, palette });
+    if (!saved) return false;
+    setPalettes((prev) => ({ ...prev, [department]: palette }));
+    toast("Palette saved.");
+    return true;
+  }
+
   async function saveSizes(memberId: number, value: CastSizes): Promise<boolean> {
     const saved = await call(`/sizes/${memberId}`, "PUT", value);
     if (!saved) return false;
-    setSizes((prev) => ({ ...(prev ?? {}), [memberId]: saved.sizes }));
+    setSizes((prev) => ({ ...prev, [memberId]: saved.sizes }));
     return true;
   }
 
@@ -349,15 +362,13 @@ export function DepartmentBoard({
           detail: listNames(undressed.map((c) => c.character!.trim())),
         });
       }
-      if (sizes) {
-        const unsized = data.cast.filter((c) => Object.keys(sizes[c.memberId] ?? {}).length === 0);
-        if (unsized.length > 0) {
-          out.push({
-            level: "info",
-            title: `${unsized.length} cast ${plural(unsized.length, "member")} with no sizes recorded`,
-            detail: listNames(unsized.map((c) => c.displayName)),
-          });
-        }
+      const unsized = data.cast.filter((c) => Object.keys(sizes[c.memberId] ?? {}).length === 0);
+      if (unsized.length > 0) {
+        out.push({
+          level: "info",
+          title: `${unsized.length} cast ${plural(unsized.length, "member")} with no sizes recorded`,
+          detail: listNames(unsized.map((c) => c.displayName)),
+        });
       }
     }
 
@@ -511,7 +522,7 @@ export function DepartmentBoard({
             )}
             {!canEdit && (
               <p className="text-xs text-slate-500 mt-0.5">
-                {`View only — the ${label.toLowerCase()} lead, their backup, and the project's director, writer, and owner can make changes.`}
+                {`You can see everything here. Only the ${label.toLowerCase()} lead, their backup, and the project's director, writer, and owner can make changes.`}
               </p>
             )}
           </div>
@@ -529,6 +540,21 @@ export function DepartmentBoard({
           </div>
         )}
       </div>
+
+      {/* Agreed colours, always in sight; edited under Brief & duties */}
+      {(palettes[dept] ?? []).length > 0 && (
+        <button
+          type="button"
+          onClick={() => setView("brief")}
+          className="block w-full text-left"
+          aria-label={`${label} colour palette — open Brief & duties`}
+        >
+          <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            {label} palette
+          </span>
+          <PaletteStrip colors={palettes[dept] ?? []} size="sm" />
+        </button>
+      )}
 
       {/* Numbers */}
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -653,14 +679,18 @@ export function DepartmentBoard({
         {activeView === "checklist" && (
           <ChecklistView dept={dept} canEdit={canEdit} checked={checked} onToggle={toggleTask} />
         )}
-        {activeView === "sizes" && <SizesView data={data} sizes={sizes} onSave={saveSizes} />}
+        {activeView === "sizes" && (
+          <SizesView data={data} sizes={sizes} canEdit={canEdit} onSave={saveSizes} />
+        )}
         {activeView === "brief" && (
           <BriefView
             dept={dept}
             canEdit={canEdit}
             brief={briefs[dept] ?? ""}
+            palette={palettes[dept] ?? []}
             roles={leadRoles}
             onSave={saveBrief}
+            onSavePalette={savePalette}
           />
         )}
       </div>

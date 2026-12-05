@@ -32,7 +32,7 @@ export default async function WardrobePropsPage({ params }: { params: Params }) 
   const [project] = await db.select().from(projects).where(eq(projects.id, id));
   if (!project) redirect("/dashboard");
 
-  const [context, items, sceneRows, shotRows, days, members, [state]] = await Promise.all([
+  const [context, items, sceneRows, shotRows, days, members, [state], sizeRows] = await Promise.all([
     getDepartmentContext(project, userId),
     db
       .select()
@@ -61,6 +61,7 @@ export default async function WardrobePropsPage({ params }: { params: Params }) 
       .orderBy(shootDays.sortOrder),
     db.select().from(projectMembers).where(eq(projectMembers.projectId, id)),
     db.select().from(departmentState).where(eq(departmentState.projectId, id)),
+    db.select().from(castSizes).where(eq(castSizes.projectId, id)),
   ]);
 
   // A scene is "on" a shoot day when any of its (non-omitted) shots is scheduled there.
@@ -75,13 +76,9 @@ export default async function WardrobePropsPage({ params }: { params: Params }) 
     .filter((m) => m.kind === "cast")
     .map((m) => ({ memberId: m.id, displayName: m.displayName, character: m.character }));
 
-  // Body measurements are personal: only load them for people who run wardrobe.
-  let sizes: SizesByMember | null = null;
-  if (context.canEdit.wardrobe) {
-    sizes = {};
-    const rows = await db.select().from(castSizes).where(eq(castSizes.projectId, id));
-    for (const row of rows) sizes[row.memberId] = row.sizes;
-  }
+  // Everyone on the project can see the whole section; only editing is gated.
+  const sizes: SizesByMember = {};
+  for (const row of sizeRows) sizes[row.memberId] = row.sizes;
 
   return (
     <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6">
@@ -107,6 +104,7 @@ export default async function WardrobePropsPage({ params }: { params: Params }) 
         })}
         initialChecklist={state?.checklist ?? {}}
         initialBriefs={state?.briefs ?? {}}
+        initialPalettes={state?.palettes ?? {}}
         initialSizes={sizes}
       />
     </main>
