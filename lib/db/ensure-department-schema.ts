@@ -40,6 +40,10 @@ export function ensureDepartmentSchema(): Promise<void> {
         )
       `);
       await db.execute(sql`
+        ALTER TABLE department_items
+          ADD COLUMN IF NOT EXISTS scene_continuity jsonb NOT NULL DEFAULT '{}'::jsonb
+      `);
+      await db.execute(sql`
         CREATE INDEX IF NOT EXISTS department_items_project_idx
           ON department_items (project_id)
       `);

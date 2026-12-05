@@ -236,6 +236,11 @@ export const departmentItems = pgTable("department_items", {
   description: text("description"),
   character: text("character"), // who wears it / who handles it
   sceneIds: jsonb("scene_ids").$type<number[]>().notNull().default([]),
+  // How the item looks in each scene it is in: { "<sceneId>": "sleeves rolled, top button open" }
+  sceneContinuity: jsonb("scene_continuity")
+    .$type<Record<string, string>>()
+    .notNull()
+    .default({}),
   status: text("status").notNull().default("needed"), // needed | sourcing | acquired | ready | returned
   source: text("source"), // own | actor | buy | rent | borrow | build
   sourceDetail: text("source_detail"), // store, link, or person it comes from

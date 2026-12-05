@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ImageUp, Loader2, Plus, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ImageUp, Loader2, Plus, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -81,13 +81,33 @@ export function PaletteEditor({
 }) {
   const [colors, setColors] = useState(palette);
   const [saved, setSaved] = useState(palette);
-  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<"idle" | "saving" | "failed">("idle");
   const [pasted, setPasted] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const dirty = JSON.stringify(colors) !== JSON.stringify(saved);
+
+  // Autosave: every change is saved shortly after it is made, so an imported
+  // palette can never be lost by leaving the page without pressing a button.
+  const onSaveRef = useRef(onSave);
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  });
+  useEffect(() => {
+    if (!canEdit || !dirty) return;
+    const snapshot = colors;
+    const timer = setTimeout(async () => {
+      setStatus("saving");
+      const ok = await onSaveRef.current(snapshot);
+      if (ok) setSaved(snapshot);
+      setStatus(ok ? "idle" : "failed");
+    }, 600);
+    return () => clearTimeout(timer);
+    // `saved` is deliberately left out: a failed save must not retry in a loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colors, canEdit]);
   const full = colors.length >= MAX_PALETTE_COLORS;
 
   /** Append new colours, skipping duplicates; reports what happened. */
@@ -106,7 +126,7 @@ export function PaletteEditor({
         (skipped > 0
           ? ` (${skipped} skipped — already there or over the ${MAX_PALETTE_COLORS}-colour limit).`
           : ".") +
-        (added.length > 0 ? " Save to keep them." : "")
+        (added.length > 0 ? " Saved automatically." : "")
     );
     return added.length > 0;
   }
@@ -133,15 +153,6 @@ export function PaletteEditor({
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
     }
-  }
-
-  async function save() {
-    setSaving(true);
-    if (await onSave(colors)) {
-      setSaved(colors);
-      setMessage("");
-    }
-    setSaving(false);
   }
 
   const update = (index: number, patch: Partial<PaletteColor>) =>
@@ -258,10 +269,30 @@ export function PaletteEditor({
           </div>
 
           <div className="mt-3 flex items-center gap-3">
-            <Button size="sm" onClick={save} disabled={!dirty || saving}>
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Save palette
-            </Button>
+            <span className="text-xs flex items-center gap-1" aria-live="polite">
+              {status === "failed" ? (
+                <>
+                  <span className="text-red-600">Couldn&apos;t save.</span>
+                  <button
+                    type="button"
+                    className="text-red-600 underline"
+                    onClick={() => setColors((prev) => [...prev])}
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : dirty || status === "saving" ? (
+                <span className="text-slate-500 flex items-center gap-1">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Saving…
+                </span>
+              ) : (
+                saved.length > 0 && (
+                  <span className="text-slate-500 flex items-center gap-1">
+                    <Check className="h-3 w-3 text-emerald-600" /> Saved
+                  </span>
+                )
+              )}
+            </span>
             {colors.length > 0 && (
               <button
                 type="button"
@@ -270,11 +301,6 @@ export function PaletteEditor({
               >
                 Clear all
               </button>
-            )}
-            {dirty ? (
-              <span className="text-xs text-amber-700">Unsaved changes</span>
-            ) : (
-              saved.length > 0 && <span className="text-xs text-slate-400">Saved</span>
             )}
           </div>
         </>

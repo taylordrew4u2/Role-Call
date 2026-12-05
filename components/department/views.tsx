@@ -98,6 +98,7 @@ function ItemRow({
   onStatus,
   hideScenes,
   hideCharacter,
+  sceneId,
 }: {
   item: Item;
   data: BoardData;
@@ -106,7 +107,10 @@ function ItemRow({
   onStatus: (item: Item, status: ItemStatus) => void;
   hideScenes?: boolean;
   hideCharacter?: boolean;
+  /** Show the continuity note for this scene on the row. */
+  sceneId?: number;
 }) {
+  const sceneNote = sceneId !== undefined ? item.sceneContinuity?.[sceneId] : undefined;
   const sceneChips = data.scenes.filter((s) => item.sceneIds.includes(s.id));
   const meta = [
     item.category,
@@ -157,6 +161,11 @@ function ItemRow({
                 {sceneLabel(s)}
               </span>
             ))}
+          </span>
+        )}
+        {sceneNote && (
+          <span className="block text-xs text-amber-900 mt-1.5 whitespace-pre-line border-l-2 border-amber-400 bg-amber-50 px-2 py-0.5">
+            <span className="font-medium">Continuity:</span> {sceneNote}
           </span>
         )}
         {item.continuityNotes && (
@@ -354,7 +363,7 @@ export function ScenesView({ dept, items, data, canEdit, onOpen, onAdd, onStatus
             ) : (
               <div className="space-y-2">
                 {sceneItems.map((i) => (
-                  <ItemRow key={i.id} item={i} data={data} canEdit={canEdit} onOpen={onOpen} onStatus={onStatus} hideScenes />
+                  <ItemRow key={i.id} item={i} data={data} canEdit={canEdit} onOpen={onOpen} onStatus={onStatus} hideScenes sceneId={scene.id} />
                 ))}
               </div>
             )}
@@ -398,9 +407,14 @@ export function CharactersView({
   // then any other character named on an item.
   const groups: { name: string; actor: string | null; memberId: number | null }[] = [];
   for (const c of data.cast) {
-    const name = c.character?.trim();
+    // Wardrobe covers every actor, named character or not; props only follow characters.
+    const name = dept === "wardrobe" ? c.wardrobeName : c.character?.trim();
     if (!name || groups.some((g) => sameName(g.name, name))) continue;
-    groups.push({ name, actor: c.displayName, memberId: c.memberId });
+    groups.push({
+      name,
+      actor: sameName(name, c.displayName) ? null : c.displayName,
+      memberId: c.memberId,
+    });
   }
   for (const i of items) {
     const name = i.character?.trim();
@@ -423,6 +437,12 @@ export function CharactersView({
 
   return (
     <div className="space-y-6">
+      {dept === "wardrobe" && data.cast.length > 0 && (
+        <p className="text-xs text-slate-500">
+          Every actor needs wardrobe, so each one starts with an entry here automatically. Fill it
+          in and add more pieces as the looks take shape.
+        </p>
+      )}
       {groups.map((g) => {
         const mine = items
           .filter((i) => sameName(i.character, g.name))
@@ -449,7 +469,7 @@ export function CharactersView({
             >
               {g.name}
               <span className="ml-2 text-xs font-normal text-slate-500">
-                {g.actor ? `played by ${g.actor}` : "not cast yet"}
+                {g.actor ? `played by ${g.actor}` : g.memberId !== null ? "actor" : "not cast yet"}
                 {` · ${mine.length} ${noun(dept, mine.length)}`}
               </span>
             </SectionHeading>
@@ -869,6 +889,9 @@ export function BriefView({
               rows={9}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onBlur={() => {
+                if (dirty && !saving) void save();
+              }}
               maxLength={6000}
               aria-label={`${DEPARTMENT_LABELS[dept]} brief`}
               placeholder="Write it down once so nobody has to ask twice."
@@ -878,7 +901,11 @@ export function BriefView({
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Save brief
               </Button>
-              {!dirty && saved && <span className="text-xs text-slate-400">Saved</span>}
+              {dirty ? (
+                <span className="text-xs text-amber-700">Saves when you click out of the box</span>
+              ) : (
+                saved && <span className="text-xs text-slate-400">Saved</span>
+              )}
             </div>
           </>
         ) : (

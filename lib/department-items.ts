@@ -30,6 +30,8 @@ export interface ItemFields {
   description?: string | null;
   character?: string | null;
   sceneIds?: number[];
+  /** Per-scene continuity notes to set, keyed by scene id. */
+  sceneContinuity?: Record<string, string>;
   status?: string;
   source?: string | null;
   sourceDetail?: string | null;
@@ -48,7 +50,11 @@ export interface ItemFields {
   sortOrder?: number;
 }
 
-type Result = { ok: true; fields: ItemFields } | { ok: false; error: string };
+type Result =
+  | { ok: true; fields: ItemFields; clearedScenes: string[] }
+  | { ok: false; error: string };
+
+export const MAX_SCENE_CONTINUITY = 1000;
 
 const MAX_CENTS = 100_000_000; // $1M — far past any real line item
 
@@ -64,6 +70,8 @@ export function sanitizeItemInput(
   validSceneIds: Set<number>
 ): Result {
   const out: ItemFields = {};
+  // Scenes whose continuity note was blanked — removed rather than stored empty.
+  const clearedScenes: string[] = [];
 
   for (const field of Object.keys(TEXT_LIMITS) as TextField[]) {
     if (!(field in body)) continue;
@@ -108,6 +116,23 @@ export function sanitizeItemInput(
     );
   }
 
+  if ("sceneContinuity" in body) {
+    const raw = body.sceneContinuity;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, error: "sceneContinuity must be notes keyed by scene" };
+    }
+    const notes: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof value !== "string") return { ok: false, error: "Continuity notes must be text" };
+      // Ignore scenes that are not part of this project (e.g. deleted since).
+      if (!/^\d+$/.test(key) || !validSceneIds.has(Number(key))) continue;
+      const text = value.trim().slice(0, MAX_SCENE_CONTINUITY);
+      if (text) notes[key] = text;
+      else clearedScenes.push(key);
+    }
+    out.sceneContinuity = notes;
+  }
+
   if ("quantity" in body) {
     const n = intInRange(body.quantity, 1, 9999);
     if (n === null) return { ok: false, error: "Quantity must be a whole number, 1 or more" };
@@ -148,5 +173,5 @@ export function sanitizeItemInput(
     } else return { ok: false, error: "Return date must be a valid date" };
   }
 
-  return { ok: true, fields: out };
+  return { ok: true, fields: out, clearedScenes };
 }
