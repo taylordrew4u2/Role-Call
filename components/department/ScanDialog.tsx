@@ -22,6 +22,16 @@ interface Suggestion {
   sceneNumbers: string[];
   sceneIds: number[];
   evidence: string;
+  description: string;
+  mentions: { sceneNumber: string; text: string }[];
+}
+
+/** Every script line that mentions the item, as the item's starting notes. */
+function notesFor(s: Suggestion): string {
+  if (s.mentions.length === 0) return `From script: ${s.evidence}`;
+  return ["From the script:", ...s.mentions.map((m) => `Sc. ${m.sceneNumber} — “${m.text}”`)]
+    .join("\n")
+    .slice(0, 4000);
 }
 
 interface Props {
@@ -98,7 +108,10 @@ export function ScanDialog({ projectId, department, existing, onClose, onAdd }: 
         category: s.category,
         character: s.character || null,
         sceneIds: s.sceneIds,
-        notes: `From script: “${s.evidence}”`,
+        description: s.description
+          ? s.description.charAt(0).toUpperCase() + s.description.slice(1)
+          : null,
+        notes: notesFor(s),
       }))
     );
     setSaving(false);
@@ -113,8 +126,9 @@ export function ScanDialog({ projectId, department, existing, onClose, onAdd }: 
         <DialogHeader>
           <DialogTitle>Scan script for {DEPARTMENT_LABELS[department].toLowerCase()}</DialogTitle>
           <DialogDescription>
-            A head start, not a full breakdown: it spots common items named in action lines. Tick
-            what is real, then read the script yourself for the rest.
+            A head start, not a full breakdown: it spots common items named in action lines and
+            pulls out how the script describes them. Tick what is real, then read the script
+            yourself for the rest.
           </DialogDescription>
         </DialogHeader>
 
@@ -168,7 +182,14 @@ export function ScanDialog({ projectId, department, existing, onClose, onAdd }: 
                         {s.category}
                         {s.sceneNumbers.length > 0 && ` · Sc. ${s.sceneNumbers.join(", ")}`}
                       </span>
-                      <span className="block text-xs text-slate-500 italic truncate">{s.evidence}</span>
+                      {s.description && (
+                        <span className="block text-xs font-medium text-emerald-700">
+                          Script says: {s.description}
+                        </span>
+                      )}
+                      <span className="block text-xs text-slate-500 italic line-clamp-2">
+                        {s.evidence}
+                      </span>
                     </span>
                   </label>
                 </li>

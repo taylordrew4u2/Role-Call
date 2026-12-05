@@ -393,6 +393,81 @@ export interface ScanSuggestion {
   sceneNumbers: string[];
   /** One action line that triggered the match, so the lead can judge it. */
   evidence: string;
+  /** How the script describes it ("wrinkled blue suit"); empty when it doesn't. */
+  description: string;
+  /** Every script sentence that mentions it, tagged with its scene number. */
+  mentions: { sceneNumber: string; text: string }[];
+}
+
+// Words that end a descriptive phrase when walking backwards from the item:
+// only a phrase introduced by one of these ("a chipped mug", "her red coat")
+// is trusted, which keeps verbs out ("pours coffee" is not a description).
+const DETERMINERS = new Set([
+  "a", "an", "the", "his", "her", "their", "its", "my", "your", "our", "this", "that",
+  "these", "those", "some", "another", "one", "two", "three", "four", "both", "each", "every",
+]);
+// Never part of a description — hitting one means there isn't a clean phrase.
+const PHRASE_BREAKERS = new Set([
+  "in", "on", "with", "of", "at", "by", "to", "from", "into", "onto", "for", "and", "or",
+  "but", "as", "is", "are", "was", "has", "then", "while", "who", "which", "wearing",
+]);
+const MAX_DESCRIPTION_WORDS = 5;
+const MAX_MENTIONS = 12;
+
+/**
+ * The noun phrase the script uses for an item, e.g. "wrinkled blue suit" from
+ * "MAYA, in a wrinkled blue suit, pours coffee". Returns "" when the item is
+ * mentioned bare ("her phone") — there is nothing descriptive to extract.
+ */
+export function describedAs(sentence: string, match: RegExpExecArray): string {
+  const before = sentence.slice(0, match.index).split(/\s+/).filter(Boolean);
+  const modifiers: string[] = [];
+  let introduced = false;
+  for (let i = before.length - 1; i >= 0; i--) {
+    const word = before[i];
+    const bare = word.toLowerCase().replace(/[^a-z0-9'’-]/g, "");
+    if (/[.,;:!?)]$/.test(word)) break; // previous clause
+    if (DETERMINERS.has(bare) || /['’]s$/.test(bare)) {
+      introduced = true;
+      break;
+    }
+    if (!bare || PHRASE_BREAKERS.has(bare)) break;
+    if (modifiers.length >= MAX_DESCRIPTION_WORDS) break;
+    modifiers.unshift(word.replace(/^[("“]+/, ""));
+  }
+  if (!introduced) return "";
+
+  // "a glass of whiskey", "a bouquet of red roses" — keep a short "of …" tail.
+  const after = sentence.slice(match.index + match[0].length);
+  const tail = / of /i.test(match[0])
+    ? null
+    : after.match(/^ of (?:(?:the|a|an|his|her|their) )?([\w'’-]+(?: [\w'’-]+)?)/i);
+  // A bare mention ("her phone") says nothing about what it looks like.
+  if (modifiers.length === 0 && !tail && !/ of /i.test(match[0])) return "";
+  return [...modifiers, match[0], ...(tail ? ["of", tail[1]] : [])].join(" ").toLowerCase();
+}
+
+/**
+ * A term can match several words in one sentence ("pours coffee into a chipped
+ * mug"): return the first match, and the first description any match yields.
+ */
+function findTerm(
+  sentence: string,
+  regex: RegExp
+): { match: RegExpExecArray; description: string } | null {
+  const all = new RegExp(regex.source, "gi");
+  let first: RegExpExecArray | null = null;
+  for (let m = all.exec(sentence); m; m = all.exec(sentence)) {
+    first ??= m;
+    const description = describedAs(sentence, m);
+    if (description) return { match: first, description };
+    if (m[0].length === 0) all.lastIndex++;
+  }
+  return first ? { match: first, description: "" } : null;
+}
+
+function splitSentences(line: string): string[] {
+  return line.split(/(?<=[.!?])\s+(?=[A-Z("“])/).map((s) => s.trim()).filter(Boolean);
 }
 
 function titleCase(name: string): string {
@@ -418,11 +493,22 @@ export function scanScriptForItems(
     const key = `${s.department}|${s.name.toLowerCase()}|${s.character.toLowerCase()}`;
     const existing = byKey.get(key);
     if (!existing) {
-      byKey.set(key, { ...s, sceneNumbers: [...s.sceneNumbers] });
+      byKey.set(key, { ...s, sceneNumbers: [...s.sceneNumbers], mentions: [...s.mentions] });
       return;
     }
     for (const n of s.sceneNumbers) {
       if (!existing.sceneNumbers.includes(n)) existing.sceneNumbers.push(n);
+    }
+    // Collect each distinct way the script describes it, and every mention.
+    if (s.description) {
+      const known = existing.description.split("; ").filter(Boolean);
+      if (!known.includes(s.description)) {
+        existing.description = [...known, s.description].join("; ");
+      }
+    }
+    for (const m of s.mentions) {
+      if (existing.mentions.length >= MAX_MENTIONS) break;
+      if (!existing.mentions.some((x) => x.text === m.text)) existing.mentions.push(m);
     }
   };
 
@@ -449,37 +535,48 @@ export function scanScriptForItems(
     }
 
     for (const line of scene.action) {
-      const named = namesInText(line, characterNames);
-      const who = named.length === 1 ? titleCase(named[0]) : "";
-      const evidence = line.length > 160 ? line.slice(0, 157) + "…" : line;
+      // Work sentence by sentence so the description and the "who" come from
+      // the words right around the item, not from elsewhere in the paragraph.
+      for (const sentence of splitSentences(line)) {
+        const named = namesInText(sentence, characterNames);
+        const who = named.length === 1 ? titleCase(named[0]) : "";
+        const evidence = sentence.length > 200 ? sentence.slice(0, 197) + "…" : sentence;
+        const mentions = [{ sceneNumber: scene.sceneNumber, text: evidence }];
 
-      for (const term of propTerms) {
-        if (!term.regex.test(line)) continue;
-        if (FALSE_FRIENDS[term.name]?.test(line)) continue;
-        // Props are shared objects: merge on name alone, keep the first handler.
-        add({
-          department: "props",
-          name: term.name,
-          category: term.category,
-          character: "",
-          sceneNumbers: [scene.sceneNumber],
-          evidence,
-        });
-        const merged = byKey.get(`props|${term.name.toLowerCase()}|`);
-        if (merged && !merged.character && who) merged.character = who;
-      }
+        for (const term of propTerms) {
+          const found = findTerm(sentence, term.regex);
+          if (!found) continue;
+          if (FALSE_FRIENDS[term.name]?.test(sentence)) continue;
+          // Props are shared objects: merge on name alone, keep the first handler.
+          add({
+            department: "props",
+            name: term.name,
+            category: term.category,
+            character: "",
+            sceneNumbers: [scene.sceneNumber],
+            evidence,
+            description: found.description,
+            mentions,
+          });
+          const merged = byKey.get(`props|${term.name.toLowerCase()}|`);
+          if (merged && !merged.character && who) merged.character = who;
+        }
 
-      for (const term of wardrobeTerms) {
-        if (!term.regex.test(line)) continue;
-        if (FALSE_FRIENDS[term.name]?.test(line)) continue;
-        add({
-          department: "wardrobe",
-          name: who ? `${who} — ${term.name.toLowerCase()}` : term.name,
-          category: term.category,
-          character: who,
-          sceneNumbers: [scene.sceneNumber],
-          evidence,
-        });
+        for (const term of wardrobeTerms) {
+          const found = findTerm(sentence, term.regex);
+          if (!found) continue;
+          if (FALSE_FRIENDS[term.name]?.test(sentence)) continue;
+          add({
+            department: "wardrobe",
+            name: who ? `${who} — ${term.name.toLowerCase()}` : term.name,
+            category: term.category,
+            character: who,
+            sceneNumbers: [scene.sceneNumber],
+            evidence,
+            description: found.description,
+            mentions,
+          });
+        }
       }
     }
   }
@@ -492,6 +589,8 @@ export function scanScriptForItems(
       character: titleCase(name),
       sceneNumbers,
       evidence: `Appears in ${sceneNumbers.length} scene${sceneNumbers.length !== 1 ? "s" : ""}`,
+      description: "",
+      mentions: [],
     })
   );
 

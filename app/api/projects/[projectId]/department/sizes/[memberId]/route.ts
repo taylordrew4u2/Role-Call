@@ -9,7 +9,8 @@ type Params = Promise<{ projectId: string; memberId: string }>;
 const SIZE_KEYS = [...SIZE_FIELDS.map((f) => f.key), "notes"] as const;
 
 // PUT /api/projects/[projectId]/department/sizes/[memberId] — save a cast
-// member's clothing sizes. Wardrobe lead (or a project manager) only.
+// member's clothing sizes. Anyone on the project can read them (on the page);
+// only the wardrobe lead (or a project manager) can change them.
 export async function PUT(request: Request, { params }: { params: Params }) {
   const { projectId, memberId } = await params;
   const access = await getDepartmentAccess(projectId);

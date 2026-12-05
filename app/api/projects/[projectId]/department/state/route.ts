@@ -3,6 +3,7 @@ import { departmentState } from "@/lib/db/schema";
 import { sql } from "drizzle-orm";
 import { departmentForbidden, getDepartmentAccess } from "@/lib/department-access";
 import { checklistKey, CHECKLISTS, isDepartment } from "@/lib/department";
+import { sanitizePalette } from "@/lib/palette";
 
 type Params = Promise<{ projectId: string }>;
 
@@ -11,6 +12,7 @@ const MAX_BRIEF = 6000;
 // PATCH /api/projects/[projectId]/department/state
 // Body: { department, taskKey, done }  — tick / untick a checklist task
 //    or { department, brief }          — save the department brief
+//    or { department, palette }        — save the department colour palette
 // Each write touches a single JSON key, so two leads ticking different tasks
 // at the same moment never overwrite each other.
 export async function PATCH(request: Request, { params }: { params: Params }) {
@@ -36,6 +38,25 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
         set: { briefs: sql`${departmentState.briefs} || ${patch}::jsonb` },
       });
     return Response.json({ ok: true });
+  }
+
+  if (body.palette !== undefined) {
+    const palette = sanitizePalette(body.palette);
+    if (!palette) {
+      return Response.json(
+        { error: "A palette is up to 12 colours, each a hex code like #264653." },
+        { status: 400 }
+      );
+    }
+    const patch = JSON.stringify({ [department]: palette });
+    await db
+      .insert(departmentState)
+      .values({ projectId: access.id, palettes: { [department]: palette } })
+      .onConflictDoUpdate({
+        target: departmentState.projectId,
+        set: { palettes: sql`${departmentState.palettes} || ${patch}::jsonb` },
+      });
+    return Response.json({ ok: true, palette });
   }
 
   if (typeof body.taskKey === "string" && typeof body.done === "boolean") {
