@@ -22,6 +22,8 @@ export interface CastLite {
   memberId: number;
   displayName: string;
   character: string | null;
+  /** Name their wardrobe is filed under: the character, else the actor. */
+  wardrobeName: string;
 }
 
 export interface PersonLite {

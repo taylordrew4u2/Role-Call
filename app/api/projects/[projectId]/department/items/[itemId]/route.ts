@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { departmentItems, scenes } from "@/lib/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { departmentForbidden, getDepartmentAccess } from "@/lib/department-access";
 import { isDepartment } from "@/lib/department";
 import { sanitizeItemInput } from "@/lib/department-items";
@@ -48,9 +48,21 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
     return Response.json({ error: "No fields to update" }, { status: 400 });
   }
 
+  // Per-scene continuity is merged key by key in SQL, so two people noting
+  // different scenes of the same item at once never overwrite each other.
+  const { sceneContinuity, ...fields } = parsed.fields;
+  const continuity =
+    sceneContinuity === undefined
+      ? {}
+      : {
+          // Cleared scene ids travel as one JSON parameter: drizzle would expand
+          // a JS array into a parameter list, which breaks when it is empty.
+          sceneContinuity: sql`(${departmentItems.sceneContinuity} || ${JSON.stringify(sceneContinuity)}::jsonb) - ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(parsed.clearedScenes)}::jsonb))`,
+        };
+
   const [updated] = await db
     .update(departmentItems)
-    .set({ ...parsed.fields, updatedAt: new Date() })
+    .set({ ...fields, ...continuity, updatedAt: new Date() })
     .where(and(eq(departmentItems.id, item.id), eq(departmentItems.projectId, access.id)))
     .returning();
   if (!updated) return Response.json({ error: "Item not found" }, { status: 404 });

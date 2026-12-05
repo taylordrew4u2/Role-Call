@@ -27,6 +27,7 @@ import {
   type ItemStatus,
 } from "@/lib/department";
 import type { PaletteColor } from "@/lib/palette";
+import { ContinuityView } from "./ContinuityView";
 import { ItemDialog, type ItemDraft } from "./ItemDialog";
 import { PaletteStrip } from "./Palette";
 import { ScanDialog } from "./ScanDialog";
@@ -50,7 +51,7 @@ interface Props {
   initialSizes: SizesByMember;
 }
 
-type ViewId = "items" | "scenes" | "characters" | "days" | "checklist" | "sizes" | "brief";
+type ViewId = "items" | "scenes" | "continuity" | "characters" | "days" | "checklist" | "sizes" | "brief";
 
 interface Flag {
   level: "warn" | "info";
@@ -150,6 +151,16 @@ export function DepartmentBoard({
     }
   }
 
+  /** Save how an item looks in one scene; other scenes' notes are untouched. */
+  async function saveSceneNote(item: Item, sceneId: number, text: string): Promise<boolean> {
+    const saved: Item | null = await call(`/items/${item.id}`, "PATCH", {
+      sceneContinuity: { [sceneId]: text },
+    });
+    if (!saved) return false;
+    setItems((prev) => prev.map((i) => (i.id === saved.id ? saved : i)));
+    return true;
+  }
+
   async function addMany(newItems: Record<string, unknown>[]): Promise<boolean> {
     const created: Item[] | null = await call("/items", "POST", { items: newItems });
     if (!created) return false;
@@ -179,7 +190,6 @@ export function DepartmentBoard({
     const saved = await call("/state", "PATCH", { department, palette });
     if (!saved) return false;
     setPalettes((prev) => ({ ...prev, [department]: palette }));
-    toast("Palette saved.");
     return true;
   }
 
@@ -351,15 +361,30 @@ export function DepartmentBoard({
       });
     }
 
+    // Anything seen in more than one scene has to match between them.
+    const unmatched = deptItems.filter(
+      (i) =>
+        i.sceneIds.length > 1 &&
+        !i.continuityNotes?.trim() &&
+        !i.sceneIds.some((id) => i.sceneContinuity?.[id])
+    );
+    if (unmatched.length > 0) {
+      out.push({
+        level: "info",
+        title: `${unmatched.length} ${plural(unmatched.length, "item")} in more than one scene with no continuity notes`,
+        detail: `${names(unmatched)} — note how each looks scene by scene on the Continuity tab.`,
+      });
+    }
+
     if (dept === "wardrobe") {
       const undressed = data.cast.filter(
-        (c) => c.character?.trim() && !deptItems.some((i) => sameName(i.character, c.character))
+        (c) => !deptItems.some((i) => sameName(i.character, c.wardrobeName))
       );
       if (undressed.length > 0) {
         out.push({
           level: "warn",
-          title: `${undressed.length} cast ${plural(undressed.length, "character")} with no wardrobe logged`,
-          detail: listNames(undressed.map((c) => c.character!.trim())),
+          title: `${undressed.length} ${plural(undressed.length, "actor")} with no wardrobe — every actor needs some`,
+          detail: listNames(undressed.map((c) => c.wardrobeName)),
         });
       }
       const unsized = data.cast.filter((c) => Object.keys(sizes[c.memberId] ?? {}).length === 0);
@@ -403,6 +428,7 @@ export function DepartmentBoard({
   const views: { id: ViewId; label: string }[] = [
     { id: "items", label: `All ${dept === "wardrobe" ? "pieces" : "props"}` },
     { id: "scenes", label: "By scene" },
+    { id: "continuity", label: "Continuity" },
     { id: "characters", label: "By character" },
     { id: "days", label: "Shoot days" },
     { id: "checklist", label: `Checklist ${stats.tasksDone}/${stats.tasks}` },
@@ -674,6 +700,9 @@ export function DepartmentBoard({
       <div key={dept}>
         {activeView === "items" && <ItemsView {...viewProps} />}
         {activeView === "scenes" && <ScenesView {...viewProps} />}
+        {activeView === "continuity" && (
+          <ContinuityView {...viewProps} onSaveNote={saveSceneNote} />
+        )}
         {activeView === "characters" && <CharactersView {...viewProps} sizes={sizes} />}
         {activeView === "days" && <DaysView {...viewProps} />}
         {activeView === "checklist" && (

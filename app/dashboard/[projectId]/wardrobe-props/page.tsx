@@ -14,6 +14,7 @@ import {
 import { eq } from "drizzle-orm";
 import { ensureAllSchema } from "@/lib/db/ensure-all-schema";
 import { getDepartmentContext } from "@/lib/department-access";
+import { castWardrobeName, ensureCastWardrobe } from "@/lib/department-cast";
 import { DepartmentBoard } from "@/components/department/DepartmentBoard";
 import type { Item, SizesByMember } from "@/components/department/types";
 
@@ -72,9 +73,16 @@ export default async function WardrobePropsPage({ params }: { params: Params }) 
     if (!list.includes(shot.shootDayId)) list.push(shot.shootDayId);
   }
 
-  const cast = members
-    .filter((m) => m.kind === "cast")
-    .map((m) => ({ memberId: m.id, displayName: m.displayName, character: m.character }));
+  const castMembers = members.filter((m) => m.kind === "cast");
+  // Every actor has to be dressed: give anyone with no wardrobe a starter entry.
+  items.push(...(await ensureCastWardrobe(id, castMembers, items)));
+
+  const cast = castMembers.map((m) => ({
+    memberId: m.id,
+    displayName: m.displayName,
+    character: m.character,
+    wardrobeName: castWardrobeName(m),
+  }));
 
   // Everyone on the project can see the whole section; only editing is gated.
   const sizes: SizesByMember = {};
