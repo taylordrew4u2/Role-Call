@@ -105,7 +105,10 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
-        <ClerkProvider>
+        {/* Clerk's own script tags need the CSP nonce too — without it the browser
+            blocks clerk-js, the session token is never refreshed, and every save
+            starts failing with 401 about a minute after the page loads. */}
+        <ClerkProvider nonce={nonce}>
           {!hasOwnHeader && (
             <header
               className={cn(
