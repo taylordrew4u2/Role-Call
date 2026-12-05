@@ -223,6 +223,61 @@ export const shots = pgTable("shots", {
   notes: text("notes"),
 });
 
+// Wardrobe and prop items tracked by the department leads (the members
+// assigned to the Wardrobe Stylist / Props Master roles).
+export const departmentItems = pgTable("department_items", {
+  id: serial("id").primaryKey(),
+  projectId: integer("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  department: text("department").notNull(), // wardrobe | props
+  name: text("name").notNull(),
+  category: text("category"),
+  description: text("description"),
+  character: text("character"), // who wears it / who handles it
+  sceneIds: jsonb("scene_ids").$type<number[]>().notNull().default([]),
+  status: text("status").notNull().default("needed"), // needed | sourcing | acquired | ready | returned
+  source: text("source"), // own | actor | buy | rent | borrow | build
+  sourceDetail: text("source_detail"), // store, link, or person it comes from
+  quantity: integer("quantity").notNull().default(1),
+  backups: integer("backups").notNull().default(0), // duplicates held in reserve
+  size: text("size"),
+  estimatedCostCents: integer("estimated_cost_cents"),
+  actualCostCents: integer("actual_cost_cents"),
+  isHero: boolean("is_hero").notNull().default(false), // featured close up on camera
+  needsCare: boolean("needs_care").notNull().default(false), // safety-sensitive / fragile
+  continuityNotes: text("continuity_notes"),
+  notes: text("notes"),
+  referenceUrl: text("reference_url"),
+  returnBy: date("return_by"),
+  returnTo: text("return_to"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// One row per project: ticked checklist tasks and each department's brief.
+export const departmentState = pgTable("department_state", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  // { "wardrobe:prep-1": true, ... }
+  checklist: jsonb("checklist").$type<Record<string, boolean>>().notNull().default({}),
+  // { wardrobe: "...", props: "..." }
+  briefs: jsonb("briefs").$type<Record<string, string>>().notNull().default({}),
+});
+
+// Clothing sizes for a cast member, kept by the wardrobe lead.
+export const castSizes = pgTable("cast_sizes", {
+  memberId: integer("member_id")
+    .primaryKey()
+    .references(() => projectMembers.id, { onDelete: "cascade" }),
+  projectId: integer("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  sizes: jsonb("sizes").$type<Record<string, string>>().notNull().default({}),
+});
+
 // TypeScript types derived from schema (row/select shapes used across the app).
 export type Project = typeof projects.$inferSelect;
 export type Series = typeof series.$inferSelect;
@@ -235,3 +290,5 @@ export type ScriptSuggestion = typeof scriptSuggestions.$inferSelect;
 export type Scene = typeof scenes.$inferSelect;
 export type ShootDay = typeof shootDays.$inferSelect;
 export type Shot = typeof shots.$inferSelect;
+export type DepartmentItem = typeof departmentItems.$inferSelect;
+export type DepartmentState = typeof departmentState.$inferSelect;
